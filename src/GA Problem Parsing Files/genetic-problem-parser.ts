@@ -1,7 +1,7 @@
 import { read } from "node:fs";
 import type { GeneticProblem, Representation } from "../genetic-algorithm";
 import { isVectorRepresentation, isPermutationRepresentation } from "../genetic-algorithm";
-import { parseConstraints } from "./parse-constraints"
+import { parseConstraints } from "./Constraint Files/parse-constraints"
 
 
 

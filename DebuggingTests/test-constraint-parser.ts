@@ -1,4 +1,4 @@
-import { tokenize, parseConstraints, combineFunctionOperationsFromTokenize, splitTokensByLevel1Operations, splitTokensByLevel2Operations, splitTokensByLevel3Operations, type NestedTokenArray } from "../src/GA Problem Parsing Files/parse-constraints";
+import { tokenize, parseConstraints, combineFunctionOperationsFromTokenize, splitTokensByLevel1Operations, splitTokensByLevel2Operations, splitTokensByLevel3Operations, type NestedTokenArray } from "../src/GA Problem Parsing Files/Constraint Files/parse-constraints";
 
 const bracketColors = ["\x1b[36m", "\x1b[33m", "\x1b[35m", "\x1b[32m"];
 const resetColor = "\x1b[0m";

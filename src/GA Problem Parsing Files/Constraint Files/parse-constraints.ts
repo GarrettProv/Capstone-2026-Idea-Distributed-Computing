@@ -1,5 +1,7 @@
 import { compressBrotliSync } from "node:zlib/iter";
-import {parseFunction} from "./parse-function";
+import {parseFunction} from "../parse-function";
+
+//WIP NEED TO ADD ERROR HANDING. THERE IS NONE. WILL SOMEDAY
 
 export type Token =
     | { type: "identifier"; value: string }
@@ -31,7 +33,7 @@ export type Expression =
 
 type ParsedSubExpression = Token | Expression | ParsedSubExpression[];
 
-const operationLevel: Record<string, number> = {
+export const operationLevel: Record<string, number> = {
     "<": 1,
     ">": 1,
     ">=": 1,

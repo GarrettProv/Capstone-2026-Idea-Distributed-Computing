@@ -1,4 +1,4 @@
-import type {Expression, Token} from "./parse-constraints"
+import type {Expression, Token} from "./Constraint Files/parse-constraints"
 
 export function parseFunction(functionName: Token, functionInput: Expression): Expression{
     if(functionName.value === "Sum"){
