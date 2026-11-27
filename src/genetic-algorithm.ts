@@ -1,4 +1,7 @@
 
+import { evaluateConstraints } from "./GA Problem Parsing Files/Constraint Files/evaluate-constraints";
+import type { Expression } from "./GA Problem Parsing Files/Constraint Files/parse-constraints";
+
 // Each representation has its own shape. Add a new variant here when its
 // candidate format and genetic operators are ready to be implemented.
 export type VectorRepresentation = {
@@ -51,6 +54,141 @@ export function isPermutationRepresentation(
     representation: Representation
 ): representation is PermutationRepresentation {
     return representation.type === "permutation";
+}
+
+// function tocreate candidates that satisfy the parsed constraints.
+export function createInitialVectorPopulation(
+    problem: GeneticProblem,
+    constraints: Expression[]
+): number[][] {
+    const representation = problem.candidate.representation;
+    if (!isVectorRepresentation(representation)) {
+        throw new Error(" population generation currently supports vector candidates only");
+    }
+
+    const population: number[][] = [];
+    for (let candidateIndex = 0; candidateIndex < problem.settings.populationSize; candidateIndex++) {
+        let candidate: number[] | undefined;
+
+        for (let attempt = 0; attempt < problem.settings.maxGenerationAttempts; attempt++) {
+            const [min, max] = representation.domain;
+            const values = Array.from({ length: representation.length }, () =>
+                representation.elementType === "integer"
+                    ? Math.floor(Math.random() * (max - min + 1)) + min
+                    : Math.random() * (max - min) + min
+            );
+
+            if (evaluateConstraints(constraints, { ...problem.data, X: values })) {
+                candidate = values;
+                break;
+            }
+        }
+
+        if (!candidate) {
+            throw new Error(`Could not generate a valid candidate after ${problem.settings.maxGenerationAttempts} attempts`);
+        }
+        population.push(candidate);
+    }
+
+    // TODO: Score candidates, select parents, and create later generations.
+    return population;
+}
+
+// One vector generation using the selection, elitism, crossover, and mutation
+// pattern from the OneMax GA. Objective parsing/scoring is supplied for now.
+export function beginVectorGeneration(
+    problem: GeneticProblem,
+    population: number[][],
+    constraints: Expression[],
+    scoreCandidate: (candidate: number[]) => number
+): number[][] {
+    const representation = problem.candidate.representation;
+    if (!isVectorRepresentation(representation)) {
+        throw new Error("Generation currently supports vector candidates only");
+    }
+
+    const rankedPopulation = population
+        .map(candidate => ({ candidate, fitness: scoreCandidate(candidate) }))
+        .sort((a, b) => problem.objectives.direction === "max"
+            ? b.fitness - a.fitness
+            : a.fitness - b.fitness);
+
+    const nextGeneration = [rankedPopulation[0].candidate]; // Keep the best candidate.
+    const [min, max] = representation.domain;
+
+    while (nextGeneration.length < problem.settings.populationSize) {
+        let child: number[] | undefined;
+
+        for (let attempt = 0; attempt < problem.settings.maxGenerationAttempts; attempt++) {
+            const parent1 = selectVectorParent(rankedPopulation, 0.8).candidate;
+            const parent2 = selectVectorParent(rankedPopulation, 0).candidate;
+
+            child = parent1.map((gene, index) => {
+                let childGene = Math.random() < 0.5 ? gene : parent2[index];
+                if (Math.random() < problem.settings.mutationRate) {
+                    childGene = representation.elementType === "integer"
+                        ? Math.floor(Math.random() * (max - min + 1)) + min
+                        : Math.random() * (max - min) + min;
+                }
+                return childGene;
+            });
+
+            if (evaluateConstraints(constraints, { ...problem.data, X: child })) {
+                break;
+            }
+            child = undefined;
+        }
+
+        if (!child) {
+            throw new Error(`Could not create a valid child after ${problem.settings.maxGenerationAttempts} attempts`);
+        }
+        nextGeneration.push(child);
+    }
+
+    return nextGeneration;
+}
+
+function selectVectorParent(
+    rankedPopulation: { candidate: number[]; fitness: number }[],
+    topFraction: number
+): { candidate: number[]; fitness: number } {
+    const eligibleCount = Math.max(1, Math.ceil(rankedPopulation.length * (1 - topFraction)));
+    return rankedPopulation[Math.floor(Math.random() * eligibleCount)];
+}
+
+// Runs the vector GA loop. The objective scorer is a placeholder until the
+// objective expression is parsed and evaluated by the project evaluator.
+export function runVectorGeneticAlgorithm(
+    problem: GeneticProblem,
+    constraints: Expression[],
+    scoreCandidate: (candidate: number[]) => number
+): { candidate: number[]; fitness: number } {
+    let population = createInitialVectorPopulation(problem, constraints);
+    let bestCandidate = population[0];
+    let bestFitness = scoreCandidate(bestCandidate);
+
+    for (let generation = 0; generation < problem.settings.maxGenerations; generation++) {
+        population = beginVectorGeneration(problem, population, constraints, scoreCandidate);
+        const generationBest = population.reduce((best, candidate) => {
+            const candidateFitness = scoreCandidate(candidate);
+            const bestScore = scoreCandidate(best);
+            const isBetter = problem.objectives.direction === "max"
+                ? candidateFitness > bestScore
+                : candidateFitness < bestScore;
+            return isBetter ? candidate : best;
+        });
+
+        const generationBestFitness = scoreCandidate(generationBest);
+        const isBetter = problem.objectives.direction === "max"
+            ? generationBestFitness > bestFitness
+            : generationBestFitness < bestFitness;
+        if (isBetter) {
+            bestCandidate = generationBest;
+            bestFitness = generationBestFitness;
+        }
+    }
+
+    return { candidate: bestCandidate, fitness: bestFitness };
 }
 
 /* Example problem description:

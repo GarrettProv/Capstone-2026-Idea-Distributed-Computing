@@ -71,9 +71,10 @@ export const operationLevel: Record<string, number> = {
 
 
 export function parseConstraints(constraints: string[]){
-    const tokens = tokenize(constraints[0]); //Set to one thing rn for testing
-        // Next: parse these tokens into an Expression tree.
-    return parseExpression(tokens);
+    return constraints.map(constraint => {
+        const tokens = tokenize(constraint);
+        return parseExpression(tokens);
+    });
 }
 
 
