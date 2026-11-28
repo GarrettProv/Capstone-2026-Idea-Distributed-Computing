@@ -156,8 +156,6 @@ function selectVectorParent(
     return rankedPopulation[Math.floor(Math.random() * eligibleCount)];
 }
 
-// Runs the vector GA loop. The objective scorer is a placeholder until the
-// objective expression is parsed and evaluated by the project evaluator.
 export function runVectorGeneticAlgorithm(
     problem: GeneticProblem,
     constraints: Expression[],

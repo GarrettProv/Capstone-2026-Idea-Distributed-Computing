@@ -70,10 +70,14 @@ export const operationLevel: Record<string, number> = {
 */
 
 
-export function parseConstraints(constraints: string[]){
+export function parseConstraints(constraints: string[]): Expression[] {
     return constraints.map(constraint => {
         const tokens = tokenize(constraint);
-        return parseExpression(tokens);
+        const parsed = parseExpression(tokens);
+        if (!isExpression(parsed)) {
+            throw new Error(`Could not parse expression: ${constraint}`);
+        }
+        return parsed;
     });
 }
 
