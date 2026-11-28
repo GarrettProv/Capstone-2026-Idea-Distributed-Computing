@@ -1,8 +1,6 @@
+import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { createInterface } from "node:readline";
-
-const averageJobs = new Map<string, number>();
-let averageBatchSize = 0;
 
 const socket = createConnection({ host: "127.0.0.1", port: 3000 }, () => {
     console.log("Connected to coordinator. Type help for developer commands.");
@@ -24,6 +22,7 @@ const socket = createConnection({ host: "127.0.0.1", port: 3000 }, () => {
         console.log("Commands:");
         console.log("  sum <start> <end> <milliseconds>       Submit one sum job");
         console.log("  batch <count> <start> <end> <ms>       Submit repeated sum jobs (count 1-100)");
+        console.log("  genetic <islandCount> <problem.json>   Submit a genetic problem to the islands");
         console.log("  simFailure <workerId> <jobKind>         Run a job, then stop that worker's heartbeat");
         console.log("  Stop-Heartbeat <workerId>               Stop a worker's heartbeat");
         console.log("  Start-Heartbeat <workerId>              Restart a worker's heartbeat");
@@ -58,47 +57,27 @@ const socket = createConnection({ host: "127.0.0.1", port: 3000 }, () => {
                 const jobId = submitSum(start, end, jobLength);
                 console.log(`Submitted ${jobId}: sum ${start} through ${end}`);
             }
-        } else if (command === "oneMax") {
-            const [bitLength, genAmount, populationSize, islandAmount, exchangeRate, jobLength] = args.map(Number);
-            if (args.length !== 6 || ![bitLength, genAmount, populationSize, islandAmount, exchangeRate, jobLength].every(Number.isFinite)) {
-                console.log("Usage: oneMax <bitLength> <genAmount> <populationSize> <islandAmount> <exchangeRate> <milliseconds>");
+        } else if (command === "genetic") {
+            const [, count, path] = line.trim().match(/^genetic\s+(\S+)\s+(.+)$/) ?? [];
+            const islandAmount = Number(count);
+            if (!path || !Number.isSafeInteger(islandAmount) || islandAmount < 1) {
+                console.log("Usage: genetic <islandCount> <problem.json>");
             } else {
-                const jobId = makeJobId();
-                pendingJobs.add(jobId);
-                socket.write(JSON.stringify({
-                    type: "SUBMIT_ISLAND_JOB",
-                    jobId,
-                    kind: "OneMax",
-                    input: { bitLength, genAmount, populationSize, jobLength, islandAmount, exchangeRate }
-                }) + "\n");
-                console.log(`Submitted ${jobId}: oneMax with bit length ${bitLength}, generations ${genAmount}`);
-            }
-
-        } else if( command === "oneMaxAvg") {
-
-            const [bitLength, genAmount, populationSize, islandAmount, exchangeRate, batchAmount, jobLength] = args.map(Number);
-            
-            if (args.length !== 7 || ![bitLength, genAmount, populationSize, islandAmount, exchangeRate, batchAmount, jobLength].every(Number.isFinite)) {
-                console.log("Usage: oneMaxAvg <bitLength> <genAmount> <populationSize> <islandAmount> <exchangeRate> <batchAmount> <milliseconds>");
-            } else {
-                averageBatchSize = batchAmount;
-                for(let i = 0; i < batchAmount; i++) {
-
+                try {
+                    const filename = path.replace(/^"(.*)"$/, "$1");
+                    const problem = JSON.parse(readFileSync(filename, "utf8"));
                     const jobId = makeJobId();
-
-                    averageJobs.set(jobId, NaN);
                     pendingJobs.add(jobId);
                     socket.write(JSON.stringify({
                         type: "SUBMIT_ISLAND_JOB",
                         jobId,
-                        kind: "OneMax",
-                        input: { bitLength, genAmount, populationSize, jobLength, islandAmount, exchangeRate }
+                        kind: "genetic_problem",
+                        input: { problem, islandAmount }
                     }) + "\n");
-                    console.log(`Submitted ${jobId}: oneMax with bit length ${bitLength}, generations ${genAmount}`);
+                    console.log(`Submitted ${jobId}: genetic problem for ${islandAmount} island(s)`);
+                } catch (error) {
+                    console.log("Could not read genetic problem:", error instanceof Error ? error.message : error);
                 }
-                //Somehow avg all answeres recived
-
-                
             }
         } else if (command === "batch") {
             const [count, start, end, jobLength] = args.map(Number);
@@ -160,18 +139,13 @@ const socket = createConnection({ host: "127.0.0.1", port: 3000 }, () => {
             const message = JSON.parse(line);
             if (message.type === "JOB_RESULT") {
                 pendingJobs.delete(message.jobId);
-                if (averageJobs.has(message.jobId)) {
-                    averageJobs.set(message.jobId, Number(message.result));
-
-                    if ([...averageJobs.values()].every(Number.isFinite)) {
-                        const scores = [...averageJobs.values()];
-                        const average = scores.reduce((sum, score) => sum + score, 0) / averageBatchSize;
-
-                        console.log(`Average OneMax score across ${averageBatchSize} jobs: ${average}`);
-                        averageJobs.clear();
-                    }
+                const result = message.result;
+                if (Array.isArray(result?.candidate) && typeof result.fitness === "number") {
+                    console.log(`\nBest candidate for ${message.jobId}: ${JSON.stringify(result.candidate)}`);
+                    console.log(`Fitness: ${result.fitness}`);
+                } else {
+                    console.log(`\nReceived result for ${message.jobId}: ${result}`);
                 }
-                console.log(`\nReceived result for ${message.jobId}: ${message.result}`);
             } else if (message.type === "JOB_ERROR") {
                 if (message.jobId) pendingJobs.delete(message.jobId);
                 console.log(`\nJob error${message.jobId ? ` (${message.jobId})` : ""}: ${message.error}`);

@@ -43,6 +43,8 @@ export type GeneticProblem = {
     objectives: Objectives
 }
 
+export type VectorGeneticResult = { candidate: number[]; fitness: number };
+
 // Type guard for VectorRepresentation
 export function isVectorRepresentation(
     representation: Representation
@@ -160,33 +162,55 @@ function selectVectorParent(
 export function runVectorGeneticAlgorithm(
     problem: GeneticProblem,
     constraints: Expression[]
-): { candidate: number[]; fitness: number } {
+): VectorGeneticResult {
+    const generations = runVectorGenerations(problem, constraints);
+    let step = generations.next();
+    while (!step.done) {
+        step = generations.next();
+    }
+    return step.value;
+}
+
+// Islands can pause between generations to handle heartbeats and cancellation.
+export function* runVectorGenerations(
+    problem: GeneticProblem,
+    constraints: Expression[]
+): Generator<void, VectorGeneticResult> {
+    const { populationSize, maxGenerations, maxGenerationAttempts } = problem.settings;
+    if (!Number.isSafeInteger(populationSize) || populationSize < 1 ||
+        !Number.isSafeInteger(maxGenerations) || maxGenerations < 0 ||
+        !Number.isSafeInteger(maxGenerationAttempts) || maxGenerationAttempts < 1) {
+        throw new Error("Expected a positive population size and attempt limit, and a nonnegative generation count");
+    }
+
     const objective = parseConstraints([problem.objectives.evaluation])[0];
-    const scoreCandidate = (candidate: number[]) =>
-        evaluateFitness(objective, candidate, problem.data);
+    const scoreCandidate = (candidate: number[]): number => {
+        const fitness = evaluateFitness(objective, candidate, problem.data);
+        if (!Number.isFinite(fitness)) {
+            throw new Error("The objective must produce a finite fitness score");
+        }
+        return fitness;
+    };
 
     let population = createInitialVectorPopulation(problem, constraints);
     let bestCandidate = population[0];
     let bestFitness = scoreCandidate(bestCandidate);
 
-    for (let generation = 0; generation < problem.settings.maxGenerations; generation++) {
-        population = beginVectorGeneration(problem, population, constraints, scoreCandidate);
-        const generationBest = population.reduce((best, candidate) => {
-            const candidateFitness = scoreCandidate(candidate);
-            const bestScore = scoreCandidate(best);
-            const isBetter = problem.objectives.direction === "max"
-                ? candidateFitness > bestScore
-                : candidateFitness < bestScore;
-            return isBetter ? candidate : best;
-        });
+    for (let generation = 0; generation <= maxGenerations; generation++) {
+        if (generation > 0) {
+            yield;
+            population = beginVectorGeneration(problem, population, constraints, scoreCandidate);
+        }
 
-        const generationBestFitness = scoreCandidate(generationBest);
-        const isBetter = problem.objectives.direction === "max"
-            ? generationBestFitness > bestFitness
-            : generationBestFitness < bestFitness;
-        if (isBetter) {
-            bestCandidate = generationBest;
-            bestFitness = generationBestFitness;
+        for (const candidate of population) {
+            const fitness = scoreCandidate(candidate);
+            const isBetter = problem.objectives.direction === "max"
+                ? fitness > bestFitness
+                : fitness < bestFitness;
+            if (isBetter) {
+                bestCandidate = candidate;
+                bestFitness = fitness;
+            }
         }
     }
 

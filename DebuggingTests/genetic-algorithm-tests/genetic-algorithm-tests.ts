@@ -8,7 +8,7 @@ const genetic_problem: GeneticProblem = {
     capacity: 10
   },
   settings: {
-    populationSize: 5,
+    populationSize: 10,
     maxGenerations: 100,
     mutationRate: 0.1,
     maxGenerationAttempts: 100

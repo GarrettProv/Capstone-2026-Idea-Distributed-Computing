@@ -1,6 +1,7 @@
 import { createServer, type Socket } from "node:net";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import type { GeneticProblem, VectorGeneticResult } from "./genetic-algorithm";
 
 type WorkerInfo = {
     socket: Socket;
@@ -359,6 +360,21 @@ const server = createServer((socket) => {
             }
 
             if (message.type === "SUBMIT_ISLAND_JOB") {
+                if (message.kind === "genetic_problem") {
+                    const { problem, islandAmount } = message.input ?? {};
+                    if (!Number.isSafeInteger(islandAmount) || islandAmount < 1 ||
+                        !problem?.data || !problem.settings || !problem.candidate?.representation ||
+                        !Array.isArray(problem.constraints) ||
+                        typeof problem.objectives?.evaluation !== "string" ||
+                        !["max", "min"].includes(problem.objectives.direction)) {
+                        socket.write(JSON.stringify({
+                            type: "JOB_ERROR",
+                            jobId: message.jobId,
+                            error: "Expected a genetic problem and a positive island count"
+                        }) + "\n");
+                        continue;
+                    }
+                }
                 if(message.input.islandAmount > 1){
                     //Get amount of healthy islands
                     const healthyIslands = [...workers.entries()]
@@ -372,7 +388,7 @@ const server = createServer((socket) => {
                         socket.write(JSON.stringify({
                             type: "JOB_ERROR",
                             jobId: message.jobId,
-                            error: `Not enough healthy islands available. Requested: ${message.islandAmount}, Available: ${healthyIslands.length}`
+                            error: `Not enough healthy islands available. Requested: ${message.input.islandAmount}, Available: ${healthyIslands.length}`
                         }) + "\n");
                         continue;
                     }
@@ -505,7 +521,9 @@ const server = createServer((socket) => {
             }
 
             if(message.type === "JOB_RESULT") {
-                console.log(`Received result for ${message.jobId}: ${message.result}`);
+                const error = typeof message.error === "string" ? message.error : undefined;
+                const status = error === undefined ? JobStatus.COMPLETED : JobStatus.FAILED;
+                console.log(`Received result for ${message.jobId}: ${error ?? JSON.stringify(message.result)}`);
                 const jobInfo = jobs.get(message.jobId);
                 const groupJob = currentGroupJobs.find(group => group.associatedJobIds.includes(message.jobId));
                 const baseJobId = groupJob?.groupJobId ?? message.jobId;
@@ -517,8 +535,8 @@ const server = createServer((socket) => {
 
                 //if group job. Complete group job and send message to all workers with the job that its been completed and they can stop
                 if (groupJob && jobInfo.groupJob) {
-                    groupJob.workerJobStatuses[message.workerId] = JobStatus.COMPLETED;
-                    groupJob.results[message.workerId] = message.result;
+                    groupJob.workerJobStatuses[message.workerId] = status;
+                    groupJob.results[message.workerId] = error === undefined ? message.result : { error };
 
                     // Keep collecting results and start only one timer for this group
                     if (!groupResultTimers.has(baseJobId)) {
@@ -527,12 +545,22 @@ const server = createServer((socket) => {
                             const groupJobs = groupJob.associatedJobIds
                                 .map(participantId => [participantId, jobs.get(participantId)] as const)
                                 .filter((entry): entry is readonly [string, JobInfo] => entry[1] !== undefined);
-                            const bestResult = Object.entries(groupJob.results).reduce<{ workerId: string; result: number } | undefined>(
-                                (best, [workerId, result]) => typeof result === "number" && (!best || result > best.result)
-                                    ? { workerId, result }
-                                    : best,
-                                undefined
-                            );
+                            const geneticProblem = jobInfo.kind === "genetic_problem"
+                                ? (jobInfo.input as { problem: GeneticProblem }).problem
+                                : undefined;
+                            let bestResult: { workerId: string; result: number | VectorGeneticResult; fitness: number } | undefined;
+                            for (const [workerId, result] of Object.entries(groupJob.results)) {
+                                const fitness = geneticProblem
+                                    ? (Array.isArray(result?.candidate) ? result.fitness : undefined)
+                                    : result;
+                                if (typeof fitness !== "number" || !Number.isFinite(fitness)) continue;
+
+                                if (!bestResult || (geneticProblem?.objectives.direction === "min"
+                                    ? fitness < bestResult.fitness
+                                    : fitness > bestResult.fitness)) {
+                                    bestResult = { workerId, result, fitness };
+                                }
+                            }
 
                             for (const [participantId, participant] of groupJobs) {
                                 if (groupJob.workerJobStatuses[participant.assignedWorkerId ?? ""] === JobStatus.FAILED) {
@@ -563,10 +591,14 @@ const server = createServer((socket) => {
                                     workerId: bestResult.workerId
                                 }) + "\n");
                             } else {
+                                const islandError = Object.values(groupJob.results)
+                                    .find(result => typeof result?.error === "string")?.error;
                                 developerSocket?.write(JSON.stringify({
                                     type: "JOB_ERROR",
                                     jobId: baseJobId,
-                                    error: "No island returned a numeric result"
+                                    error: islandError ?? (geneticProblem
+                                        ? "No island returned a candidate with a valid fitness score"
+                                        : "No island returned a numeric result")
                                 }) + "\n");
                             }
                             //Remove current group job from currentGroupJobs
@@ -579,7 +611,7 @@ const server = createServer((socket) => {
                         groupResultTimers.set(baseJobId, timer);
                     }
 
-                    jobInfo.status = JobStatus.COMPLETED;
+                    jobInfo.status = status;
                     jobInfo.result = message.result;
                     jobInfo.developerSocket.write(JSON.stringify({
                         type: "JOB_RESULT_RECEIVED",
@@ -602,12 +634,16 @@ const server = createServer((socket) => {
                 }
 
                 if (jobInfo) {
-                    jobInfo.status = JobStatus.COMPLETED;
+                    jobInfo.status = status;
                     jobInfo.result = message.result;
-                    jobInfo.developerSocket.write(JSON.stringify({
+                    jobInfo.developerSocket.write(JSON.stringify(error === undefined ? {
                         type: "JOB_RESULT",
                         jobId: message.jobId,
                         result: message.result
+                    } : {
+                        type: "JOB_ERROR",
+                        jobId: message.jobId,
+                        error
                     }) + "\n");
                 }   
 
