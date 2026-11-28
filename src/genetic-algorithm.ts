@@ -1,6 +1,7 @@
 
 import { evaluateConstraints } from "./GA Problem Parsing Files/Constraint Files/evaluate-constraints";
-import type { Expression } from "./GA Problem Parsing Files/Constraint Files/parse-constraints";
+import { evaluateFitness } from "./GA Problem Parsing Files/Constraint Files/evaluate-fitness";
+import { parseConstraints, type Expression } from "./GA Problem Parsing Files/Constraint Files/parse-constraints";
 
 // Each representation has its own shape. Add a new variant here when its
 // candidate format and genetic operators are ready to be implemented.
@@ -158,9 +159,12 @@ function selectVectorParent(
 
 export function runVectorGeneticAlgorithm(
     problem: GeneticProblem,
-    constraints: Expression[],
-    scoreCandidate: (candidate: number[]) => number
+    constraints: Expression[]
 ): { candidate: number[]; fitness: number } {
+    const objective = parseConstraints([problem.objectives.evaluation])[0];
+    const scoreCandidate = (candidate: number[]) =>
+        evaluateFitness(objective, candidate, problem.data);
+
     let population = createInitialVectorPopulation(problem, constraints);
     let bestCandidate = population[0];
     let bestFitness = scoreCandidate(bestCandidate);

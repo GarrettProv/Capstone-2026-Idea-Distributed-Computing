@@ -1,5 +1,5 @@
-import { createInitialVectorPopulation, type GeneticProblem } from "../../src/genetic-algorithm";
-import { Expression, parseConstraints } from "../../src/GA Problem Parsing Files/Constraint Files/parse-constraints";
+import { createInitialVectorPopulation, runVectorGeneticAlgorithm, type GeneticProblem } from "../../src/genetic-algorithm";
+import { parseConstraints } from "../../src/GA Problem Parsing Files/Constraint Files/parse-constraints";
 
 const genetic_problem: GeneticProblem = {
   data: {
@@ -29,6 +29,12 @@ const genetic_problem: GeneticProblem = {
 };
 
 const constraints = parseConstraints(genetic_problem.constraints);
-const population = createInitialVectorPopulation(genetic_problem, constraints as Expression[]);
+const population = createInitialVectorPopulation(genetic_problem, constraints);
 
+console.log("Initial population:");
 console.log(population);
+
+const result = runVectorGeneticAlgorithm(genetic_problem, constraints);
+console.log("\nBest candidate after generations:");
+console.log(result.candidate);
+console.log("Fitness:", result.fitness);
