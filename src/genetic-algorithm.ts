@@ -32,7 +32,8 @@ export type GeneticAlgorithmSettings = {
     populationSize: number,
     maxGenerations: number,
     mutationRate: number, // Probability from 0 to 1
-    maxGenerationAttempts: number // Stop if it is too hard to generate valid candidates
+    maxGenerationAttempts: number, // Stop if it is too hard to generate valid candidates
+    exchangeRate?: number // Generations between island exchanges. Defaults to 3.
 }
 
 export type GeneticProblem = {
@@ -171,11 +172,11 @@ export function runVectorGeneticAlgorithm(
     return step.value;
 }
 
-// Islands can pause between generations to handle heartbeats and cancellation.
+// Islands can pause here and pass in a candidate before the next generation.
 export function* runVectorGenerations(
     problem: GeneticProblem,
     constraints: Expression[]
-): Generator<void, VectorGeneticResult> {
+): Generator<{ completedGenerations: number; bestCandidate: number[] }, VectorGeneticResult, number[] | undefined> {
     const { populationSize, maxGenerations, maxGenerationAttempts } = problem.settings;
     if (!Number.isSafeInteger(populationSize) || populationSize < 1 ||
         !Number.isSafeInteger(maxGenerations) || maxGenerations < 0 ||
@@ -198,7 +199,22 @@ export function* runVectorGenerations(
 
     for (let generation = 0; generation <= maxGenerations; generation++) {
         if (generation > 0) {
-            yield;
+            const incoming = yield { completedGenerations: generation - 1, bestCandidate };
+            if (incoming) {
+                let weakestIndex = 0;
+                let weakestFitness = scoreCandidate(population[0]);
+                for (let i = 1; i < population.length; i++) {
+                    const fitness = scoreCandidate(population[i]);
+                    const isWeaker = problem.objectives.direction === "max"
+                        ? fitness < weakestFitness
+                        : fitness > weakestFitness;
+                    if (isWeaker) {
+                        weakestFitness = fitness;
+                        weakestIndex = i;
+                    }
+                }
+                population[weakestIndex] = incoming;
+            }
             population = beginVectorGeneration(problem, population, constraints, scoreCandidate);
         }
 

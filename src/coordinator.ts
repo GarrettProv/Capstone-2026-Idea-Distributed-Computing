@@ -47,7 +47,7 @@ const jobs = new Map<string, JobInfo>(); // jobId -> job information
 let currentGroupJobs: GroupJobInfo[] = []; //All current group jobs
 const WORKER_STATE_FILE = resolve(process.cwd(), "worker-state.txt");
 // JobId -> {ExchangeRound -> {WorkerId -> Offered Canadite}}
-let islandExachangeDict: Record<string, Record<number, Record<string, string>>> = {}
+let islandExachangeDict: Record<string, Record<number, Record<string, string | number[]>>> = {}
 const groupResultTimers = new Map<string, NodeJS.Timeout>();
 const GROUP_RESULT_WINDOW_MS = 10_000;
 const coordinatorPort = Number(process.env.COORDINATOR_PORT ?? 3000);

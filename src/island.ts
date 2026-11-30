@@ -13,8 +13,8 @@ let waitingForExchange:
     | {
         jobId: string;
         exchangeRound: number;
-        fallbackCandidate: string;
-        resolve: (candidate: string) => void;
+        fallbackCandidate: number[];
+        resolve: (candidate: number[]) => void;
       }
     | undefined;
 
@@ -81,7 +81,14 @@ socket.on("data", (data) => { //Get any data from coordinator
         if (message.type === "BEST_CANDIDATE_EXCHANGE" && waitingForExchange) {
             if (message.jobId === waitingForExchange.jobId &&
                 message.exchangeRound === waitingForExchange.exchangeRound) {
-                waitingForExchange.resolve(message.newBestCandidate);
+                const { fallbackCandidate, resolve } = waitingForExchange;
+                const candidate = message.newBestCandidate;
+                if (Array.isArray(candidate) && candidate.length === fallbackCandidate.length &&
+                    candidate.every(gene => typeof gene === "number" && Number.isFinite(gene))) {
+                    resolve(candidate);
+                } else {
+                    resolve(fallbackCandidate);
+                }
                 waitingForExchange = undefined;
             }
         }
@@ -151,16 +158,33 @@ async function startNextJob(): Promise<void> {
         }
 
         const problem: GeneticProblem = message.input.problem;
+        const exchangeRate = problem.settings.exchangeRate ?? 3;
+        if (!Number.isSafeInteger(exchangeRate) || exchangeRate < 1) {
+            throw new Error("exchangeRate must be a positive integer");
+        }
         const constraints = parseConstraints(problem.constraints);
         const generations = runVectorGenerations(problem, constraints);
+        let incoming: number[] | undefined;
         while (true) {
             await yieldToEvents();
             if (currentJobId !== message.jobId) return;
 
-            const step = generations.next();
+            const step = generations.next(incoming);
             if (step.done) {
                 response = { result: step.value };
                 break;
+            }
+
+            incoming = undefined;
+            const { completedGenerations, bestCandidate } = step.value;
+            if (message.groupJob && completedGenerations > 0 && completedGenerations % exchangeRate === 0) {
+                const exchangeRound = completedGenerations / exchangeRate;
+                console.log(`Offering candidate ${JSON.stringify(bestCandidate)} in exchange round ${exchangeRound}`);
+                const candidate = await exchangeBestCandidate(
+                    message.jobId, message.groupJobId, exchangeRound, bestCandidate
+                );
+                if (currentJobId !== message.jobId) return;
+                if (candidate !== bestCandidate) incoming = candidate;
             }
         }
     } catch (error) {
@@ -179,13 +203,12 @@ async function startNextJob(): Promise<void> {
     setImmediate(startNextJob);
 }
 
-// TODO: Call this from the genetic algorithm at the end of each exchange interval.
 function exchangeBestCandidate(
     jobId: string,
     groupJobId: string,
     exchangeRound: number,
-    bestCandidate: string
-): Promise<string> {
+    bestCandidate: number[]
+): Promise<number[]> {
     return new Promise(resolve => {
         const timeout = setTimeout(() => {
             console.log("Timeout reached while waiting for exchanged candidate.");
